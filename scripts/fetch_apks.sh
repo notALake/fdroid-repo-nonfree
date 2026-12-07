@@ -27,9 +27,20 @@ extract_whatsapp_url() {
     | sed -e 's/&amp;/\&/g' -e 's/\\u0026/\&/g' -e 's#\\/#/#g'
 }
 fetch_whatsapp() {
-  local url
-  url="$(dl "https://www.whatsapp.com/android/" | extract_whatsapp_url || true)"
-  [ -n "$url" ] || { echo "WhatsApp download link not found on the page" >&2; return 1; }
+  local page="$TMP/whatsapp.html" info url
+  : > "$page"
+  info="$(curl -sS -L --retry 3 --retry-delay 5 -A "$UA" \
+    -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' \
+    -H 'Accept-Language: en-US,en;q=0.9' \
+    -o "$page" -w '%{http_code} %{url_effective}' \
+    'https://www.whatsapp.com/download/android?lang=en' || true)"
+  echo "WhatsApp page: $info" >&2
+  url="$(extract_whatsapp_url < "$page" || true)"
+  if [ -z "$url" ]; then
+    echo "WhatsApp download link not found on the page. First bytes of the response:" >&2
+    head -c 300 "$page" >&2; echo >&2
+    return 1
+  fi
   dl -o "$TMP/whatsapp.apk" "$url"
 }
 
