@@ -39,7 +39,7 @@ jobs:
           umask 077
           echo "$KEYSTORE_B64" | base64 -d > fdroid/keystore.p12
           cat > fdroid/config.yml <<EOF
-          repo_url: "https://${OWNER,,}.github.io/${REPO}"
+          repo_url: "https://${OWNER,,}.github.io/${REPO}/repo"
           repo_name: "My F-Droid repo"
           repo_description: "Personal repository"
           archive_older: 0
@@ -55,9 +55,14 @@ jobs:
 
       - uses: actions/configure-pages@v5
 
+      - name: Stage site (only repo/ is published, keystore and config stay out)
+        run: |
+          mkdir -p site
+          cp -r fdroid/repo site/repo
+
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: fdroid/repo   # only repo/: keystore and config stay out
+          path: site
 
   deploy:
     needs: build
