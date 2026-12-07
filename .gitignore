@@ -1,0 +1,9 @@
+fdroid/repo/
+fdroid/archive/
+fdroid/tmp/
+fdroid/unsigned/
+fdroid/config.yml
+.tmp-apks/
+*.p12
+*.jks
+*.keystore

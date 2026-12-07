@@ -1,0 +1,9 @@
+Categories:
+  - Security
+WebSite: https://psono.com
+SourceCode: https://gitlab.com/esaqa/psono/psono-app
+Name: Psono
+Summary: Password manager
+Description: |-
+  Psono password manager. APK downloaded from the official Psono release
+  channel and re-indexed unmodified in this personal repository.

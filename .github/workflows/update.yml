@@ -1,0 +1,70 @@
+name: Update F-Droid repo
+
+on:
+  schedule:
+    - cron: "17 5 * * *"   # every day at 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install fdroidserver
+        run: |
+          sudo add-apt-repository -y ppa:fdroid/fdroidserver
+          sudo apt-get update
+          sudo apt-get install -y fdroidserver apksigner
+
+      - name: Download and verify APKs
+        run: ./scripts/fetch_apks.sh
+
+      - name: Write fdroid config and keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+        run: |
+          umask 077
+          echo "$KEYSTORE_B64" | base64 -d > fdroid/keystore.p12
+          cat > fdroid/config.yml <<EOF
+          repo_url: "https://${OWNER,,}.github.io/${REPO}"
+          repo_name: "My F-Droid repo"
+          repo_description: "Personal repository"
+          archive_older: 0
+          keystore: keystore.p12
+          repo_keyalias: repokey
+          keystorepass: '${KEYSTORE_PASS}'
+          keypass: '${KEYSTORE_PASS}'
+          EOF
+
+      - name: Build index
+        working-directory: fdroid
+        run: fdroid update --create-metadata --rename-apks --pretty
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: fdroid/repo   # only repo/: keystore and config stay out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
