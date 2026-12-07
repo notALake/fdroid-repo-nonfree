@@ -60,6 +60,28 @@ fetch_whatsapp() {
   echo "WhatsApp: all attempts failed (see the lines above)" >&2
   return 1
 }
+# --- Steam: versioned APK link published on https://store.steampowered.com/mobile ---
+fetch_steam() {
+  local page="$TMP/steam.html" url
+  dl -o "$page" "https://store.steampowered.com/mobile?l=english"
+  url="$(grep -oE 'https://media\.steampowered\.com/apps/steam-android/steam-[0-9.]+\.apk' "$page" | sort -uV | tail -n1 || true)"
+  [ -n "$url" ] || { echo "Steam APK link not found on the page" >&2; return 1; }
+  echo "Steam: $url" >&2
+  dl -o "$TMP/steam.apk" "$url"
+}
+
+# --- Proton Mail: the APK linked from https://proton.me/mail/download lives in the
+# GitHub releases of ProtonMail/android-mail ---
+fetch_protonmail() {
+  local json="$TMP/protonmail.json" urls url
+  dl -H 'Accept: application/vnd.github+json' ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
+    -o "$json" "https://api.github.com/repos/ProtonMail/android-mail/releases/latest"
+  urls="$(grep -oE '"browser_download_url": *"[^"]+\.apk"' "$json" | sed -E 's/.*"(https[^"]+)"/\1/' || true)"
+  echo "Proton Mail .apk assets in the latest release:" >&2; echo "$urls" >&2
+  url="$(printf '%s\n' "$urls" | grep -viE 'debug|unsigned|sources' | head -n1 || true)"
+  [ -n "$url" ] || { echo "Proton Mail: no usable .apk asset in the latest release" >&2; return 1; }
+  dl -o "$TMP/protonmail.apk" "$url"
+}
 
 # --- Signature check + pin ---
 verify() {
@@ -82,6 +104,8 @@ verify() {
 APPS=(
   "psono fetch_psono"
   "whatsapp fetch_whatsapp"
+  "steam fetch_steam"
+  "protonmail fetch_protonmail"
 )
 
 for entry in "${APPS[@]}"; do
