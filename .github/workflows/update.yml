@@ -27,6 +27,8 @@ jobs:
           sudo apt-get install -y fdroidserver apksigner
 
       - name: Download and verify APKs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/fetch_apks.sh
 
       - name: Write fdroid config and keystore

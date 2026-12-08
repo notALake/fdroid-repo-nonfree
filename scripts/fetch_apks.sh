@@ -83,6 +83,11 @@ fetch_protonmail() {
   dl -o "$TMP/protonmail.apk" "$url"
 }
 
+# --- Proton Calendar: stable direct APK link from https://proton.me/calendar/download ---
+fetch_protoncalendar() {
+  dl -o "$TMP/protoncalendar.apk" "https://protonmail.com/download/CalendarAndroid/ProtonCalendar-Android.apk"
+}
+
 # --- Signature check + pin ---
 verify() {
   local name="$1" file="$2" fp want
@@ -106,6 +111,7 @@ APPS=(
   "whatsapp fetch_whatsapp"
   "steam fetch_steam"
   "protonmail fetch_protonmail"
+  "protoncalendar fetch_protoncalendar"
 )
 
 for entry in "${APPS[@]}"; do

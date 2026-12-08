@@ -1,0 +1,9 @@
+Categories:
+  - Internet
+WebSite: https://proton.me/mail
+SourceCode: https://github.com/ProtonMail/android-mail
+Name: Proton Mail
+Summary: Encrypted email
+Description: |-
+  Proton Mail for Android. APK downloaded from the official release channel
+  linked on proton.me and re-indexed unmodified in this personal repository.
