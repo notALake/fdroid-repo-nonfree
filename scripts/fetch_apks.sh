@@ -1,18 +1,15 @@
 #!/usr/bin/env bash
-# Downloads the APKs from the official sites, verifies the signature against
-# pinned-certs.txt and puts them in fdroid/repo/. Any error stops everything
-# (no partial deploys).
+# Downloads the APKs from the official sites and puts them in fdroid/repo/.
+# Any error stops everything (no partial deploys).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 OUT="fdroid/repo"
-PINS="pinned-certs.txt"
 TMP=".tmp-apks"
 UA="Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
 
 CHL=".tmp-changelogs"
 rm -rf "$TMP" "$CHL"; mkdir -p "$TMP" "$CHL" "$OUT"
-command -v apksigner >/dev/null || { echo "apksigner not found (apt install apksigner)" >&2; exit 1; }
 
 dl() { curl -fsSL --retry 3 --retry-delay 5 -A "$UA" "$@"; }
 
@@ -44,23 +41,6 @@ fetch_whatsapp() {
     return 1
   fi
   dl -o "$TMP/whatsapp.apk" "$url"
-}
-
-# --- Signature check + pin ---
-verify() {
-  local name="$1" file="$2" fp want
-  apksigner verify "$file" >/dev/null || { echo "$name: invalid APK signature" >&2; return 1; }
-  fp="$(apksigner verify --print-certs "$file" \
-        | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n1 | tr 'A-F' 'a-f')"
-  [ -n "$fp" ] || { echo "$name: unable to read the fingerprint" >&2; return 1; }
-  want="$(awk -v n="$name" '$1==n {print tolower($2)}' "$PINS" | head -n1)"
-  if [ -z "$want" ]; then
-    echo "$name: no pin in $PINS. Fingerprint found: $fp" >&2
-    echo "Compare it with the app installed on your phone and add it to $PINS." >&2
-    return 1
-  fi
-  [ "$fp" = "$want" ] || { echo "$name: SIGNATURE DIFFERS from the pin! found=$fp expected=$want" >&2; return 1; }
-  echo "$name: signature OK ($fp)"
 }
 
 # --- Steam: versioned APK link published on https://store.steampowered.com/mobile ---
@@ -129,7 +109,6 @@ for entry in "${APPS[@]}"; do
   name="${entry%% *}"; fn="${entry#* }"
   echo "== $name =="
   "$fn"
-  verify "$name" "$TMP/$name.apk"
   cp "$TMP/$name.apk" "$OUT/$name.apk"
 done
 

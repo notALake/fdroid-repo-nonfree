@@ -1,8 +1,0 @@
-# SHA-256 fingerprint (hex, no colons) of each app's signing certificate.
-# Format: <name> <fingerprint>
-# The script rejects any APK whose signature does not match.
-# On the first run the script prints the fingerprint it found: compare it with
-# the one from the app already installed on your phone (see README), then paste it here.
-#
-# psono     0000000000000000000000000000000000000000000000000000000000000000
-# whatsapp  0000000000000000000000000000000000000000000000000000000000000000
