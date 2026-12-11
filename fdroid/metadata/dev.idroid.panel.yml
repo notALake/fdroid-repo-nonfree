@@ -1,0 +1,13 @@
+Categories:
+  - System
+WebSite: https://idroid.run/
+SourceCode: https://github.com/tiann/iDroid
+IssueTracker: https://github.com/tiann/iDroid/issues
+Changelog: https://github.com/tiann/iDroid/releases
+Name: iDroid
+Summary: Runs the user space of an iOS firmware on Android (work in progress)
+Description: |-
+  iDroid runs the user space of an unmodified iOS firmware on Android, without
+  root and without emulation. Work in progress; it downloads the firmware from
+  Apple's servers on first run. APK taken from the project's GitHub releases
+  and re-indexed unmodified in this personal repository.

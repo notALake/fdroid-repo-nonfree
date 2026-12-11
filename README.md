@@ -31,7 +31,7 @@ that the signature matches the one pinned in `pinned-certs.txt`, builds the inde
 
 5. Actions > Update F-Droid repo > Run workflow.
 
-6. In F-Droid: Settings > Repositories > + and enter `https://<user>.github.io/<repo>`.
+6. In F-Droid: Settings > Repositories > + and enter `https://<user>.github.io/<repo>/repo`.
    Check that the fingerprint shown matches your keystore:
 
        keytool -list -v -keystore keystore.p12 -alias repokey | grep SHA256

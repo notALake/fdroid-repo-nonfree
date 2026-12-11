@@ -10,7 +10,9 @@ PINS="pinned-certs.txt"
 TMP=".tmp-apks"
 UA="Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
 
-rm -rf "$TMP"; mkdir -p "$TMP" "$OUT"
+CHL=".tmp-changelogs"
+rm -rf "$TMP" "$CHL"; mkdir -p "$TMP" "$CHL" "$OUT"
+command -v apksigner >/dev/null || { echo "apksigner not found (apt install apksigner)" >&2; exit 1; }
 
 dl() { curl -fsSL --retry 3 --retry-delay 5 -A "$UA" "$@"; }
 
@@ -27,65 +29,21 @@ extract_whatsapp_url() {
     | sed -e 's/&amp;/\&/g' -e 's/\\u0026/\&/g' -e 's#\\/#/#g'
 }
 fetch_whatsapp() {
-  local page="$TMP/whatsapp.html" apk="$TMP/whatsapp.apk" url="" code ua
-  local UA_DESKTOP="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-  local UA_MOBILE="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-
-  # 1) official page, with full browser-like headers (desktop UA, then mobile UA)
-  for ua in "$UA_DESKTOP" "$UA_MOBILE"; do
-    : > "$page"
-    code="$(curl -sS -L --compressed --retry 2 -A "$ua" \
-      -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8' \
-      -H 'Accept-Language: en-US,en;q=0.9' \
-      -H 'Upgrade-Insecure-Requests: 1' \
-      -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' \
-      -H 'Sec-Fetch-Site: none' -H 'Sec-Fetch-User: ?1' \
-      -o "$page" -w '%{http_code}' \
-      'https://www.whatsapp.com/download/android?lang=en' || true)"
-    echo "WhatsApp page (${ua:0:45}...): HTTP $code" >&2
-    url="$(extract_whatsapp_url < "$page" || true)"
-    if [ -n "$url" ]; then break; fi
-  done
-  if [ -n "$url" ]; then
-    if dl -o "$apk" "$url"; then return 0; fi
-    echo "WhatsApp: download from the extracted link failed" >&2
+  local page="$TMP/whatsapp.html" info url
+  : > "$page"
+  info="$(curl -sS -L --retry 3 --retry-delay 5 -A "$UA" \
+    -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' \
+    -H 'Accept-Language: en-US,en;q=0.9' \
+    -o "$page" -w '%{http_code} %{url_effective}' \
+    'https://www.whatsapp.com/download/android?lang=en' || true)"
+  echo "WhatsApp page: $info" >&2
+  url="$(extract_whatsapp_url < "$page" || true)"
+  if [ -z "$url" ]; then
+    echo "WhatsApp download link not found on the page. First bytes of the response:" >&2
+    head -c 300 "$page" >&2; echo >&2
+    return 1
   fi
-
-  # 2) fallback: legacy stable URL, if it is still served
-  code="$(curl -sS -L --retry 2 -A "$UA_DESKTOP" -o "$apk" -w '%{http_code}' \
-    'https://www.whatsapp.com/android/current/WhatsApp.apk' || true)"
-  echo "WhatsApp legacy URL: HTTP $code, $(stat -c %s "$apk" 2>/dev/null || echo 0) bytes" >&2
-  if [ "$code" = 200 ] && [ "$(stat -c %s "$apk")" -gt 20000000 ]; then return 0; fi
-
-  echo "WhatsApp: all attempts failed (see the lines above)" >&2
-  return 1
-}
-# --- Steam: versioned APK link published on https://store.steampowered.com/mobile ---
-fetch_steam() {
-  local page="$TMP/steam.html" url
-  dl -o "$page" "https://store.steampowered.com/mobile?l=english"
-  url="$(grep -oE 'https://media\.steampowered\.com/apps/steam-android/steam-[0-9.]+\.apk' "$page" | sort -uV | tail -n1 || true)"
-  [ -n "$url" ] || { echo "Steam APK link not found on the page" >&2; return 1; }
-  echo "Steam: $url" >&2
-  dl -o "$TMP/steam.apk" "$url"
-}
-
-# --- Proton Mail: the APK linked from https://proton.me/mail/download lives in the
-# GitHub releases of ProtonMail/android-mail ---
-fetch_protonmail() {
-  local json="$TMP/protonmail.json" urls url
-  dl -H 'Accept: application/vnd.github+json' ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
-    -o "$json" "https://api.github.com/repos/ProtonMail/android-mail/releases/latest"
-  urls="$(grep -oE '"browser_download_url": *"[^"]+\.apk"' "$json" | sed -E 's/.*"(https[^"]+)"/\1/' || true)"
-  echo "Proton Mail .apk assets in the latest release:" >&2; echo "$urls" >&2
-  url="$(printf '%s\n' "$urls" | grep -viE 'debug|unsigned|sources' | head -n1 || true)"
-  [ -n "$url" ] || { echo "Proton Mail: no usable .apk asset in the latest release" >&2; return 1; }
-  dl -o "$TMP/protonmail.apk" "$url"
-}
-
-# --- Proton Calendar: stable direct APK link from https://proton.me/calendar/download ---
-fetch_protoncalendar() {
-  dl -o "$TMP/protoncalendar.apk" "https://protonmail.com/download/CalendarAndroid/ProtonCalendar-Android.apk"
+  dl -o "$TMP/whatsapp.apk" "$url"
 }
 
 # --- Signature check + pin ---
@@ -105,6 +63,58 @@ verify() {
   echo "$name: signature OK ($fp)"
 }
 
+# --- Steam: versioned APK link published on https://store.steampowered.com/mobile ---
+fetch_steam() {
+  local page="$TMP/steam.html" url
+  dl -o "$page" "https://store.steampowered.com/mobile?l=english"
+  url="$(grep -oE 'https://media\.steampowered\.com/apps/steam-android/steam-[0-9.]+\.apk' "$page" | sort -uV | tail -n1 || true)"
+  [ -n "$url" ] || { echo "Steam APK link not found on the page" >&2; return 1; }
+  echo "Steam: $url" >&2
+  dl -o "$TMP/steam.apk" "$url"
+}
+
+# --- Generic GitHub releases fetcher ---
+# usage: fetch_github_apk <name> <owner/repo> [allow-prerelease: 0|1] [exclude-regex]
+# Picks the newest non-draft release that has a usable .apk asset, downloads it to
+# $TMP/<name>.apk and saves the release notes to $CHL/<name>.txt (used for the changelog).
+fetch_github_apk() {
+  local name="$1" repo="$2" pre="${3:-0}" excl="${4:-debug|unsigned|sources}"
+  local json="$TMP/$name.json" url
+  dl -H 'Accept: application/vnd.github+json' ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
+    -o "$json" "https://api.github.com/repos/$repo/releases?per_page=10"
+  url="$(python3 - "$json" "$pre" "$excl" "$CHL/$name.txt" <<'PY'
+import json, re, sys
+rels = json.load(open(sys.argv[1]))
+allow_pre, excl, notes = sys.argv[2] == "1", re.compile(sys.argv[3], re.I), sys.argv[4]
+for rel in rels:
+    if rel.get("draft") or (rel.get("prerelease") and not allow_pre):
+        continue
+    apks = [a["browser_download_url"] for a in rel.get("assets", []) if a["name"].endswith(".apk")]
+    print("%s: %s" % (rel.get("tag_name"), ", ".join(u.rsplit("/", 1)[-1] for u in apks) or "no .apk assets"), file=sys.stderr)
+    ok = [u for u in apks if not excl.search(u.rsplit("/", 1)[-1])]
+    if ok:
+        open(notes, "w", encoding="utf-8").write((rel.get("body") or "").replace("\r", ""))
+        print(ok[0])
+        break
+PY
+)"
+  [ -n "$url" ] || { echo "$name: no usable .apk asset in the recent releases of $repo" >&2; return 1; }
+  echo "$name: $url" >&2
+  dl -o "$TMP/$name.apk" "$url"
+}
+
+# --- Proton Mail: the APK linked from https://proton.me/mail/download lives in the
+# GitHub releases of ProtonMail/android-mail ---
+fetch_protonmail() { fetch_github_apk protonmail ProtonMail/android-mail; }
+
+# --- iDroid: GitHub releases of tiann/iDroid (work in progress, so pre-releases allowed) ---
+fetch_idroid() { fetch_github_apk idroid tiann/iDroid 1; }
+
+# --- Proton Calendar: stable direct APK link from https://proton.me/calendar/download ---
+fetch_protoncalendar() {
+  dl -o "$TMP/protoncalendar.apk" "https://protonmail.com/download/CalendarAndroid/ProtonCalendar-Android.apk"
+}
+
 # App list: <name> <download function>. Comment out a line to exclude an app.
 APPS=(
   "psono fetch_psono"
@@ -112,12 +122,14 @@ APPS=(
   "steam fetch_steam"
   "protonmail fetch_protonmail"
   "protoncalendar fetch_protoncalendar"
+  "idroid fetch_idroid"
 )
 
 for entry in "${APPS[@]}"; do
   name="${entry%% *}"; fn="${entry#* }"
   echo "== $name =="
   "$fn"
+  verify "$name" "$TMP/$name.apk"
   cp "$TMP/$name.apk" "$OUT/$name.apk"
 done
 
