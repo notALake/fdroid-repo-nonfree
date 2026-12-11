@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Downloads the APKs from the official sites and puts them in fdroid/repo/.
-# Any error stops everything (no partial deploys).
+# If an app cannot be downloaded, the copy from the last successful run is reused;
+# with no previous copy the script fails (no partial deploys).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -9,7 +10,8 @@ TMP=".tmp-apks"
 UA="Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
 
 CHL=".tmp-changelogs"
-rm -rf "$TMP" "$CHL"; mkdir -p "$TMP" "$CHL" "$OUT"
+CACHE=".apk-cache"   # last good copy of each APK (restored by the workflow cache)
+rm -rf "$TMP" "$CHL"; mkdir -p "$TMP" "$CHL" "$CACHE" "$OUT"
 
 dl() { curl -fsSL --retry 3 --retry-delay 5 -A "$UA" "$@"; }
 
@@ -26,21 +28,42 @@ extract_whatsapp_url() {
     | sed -e 's/&amp;/\&/g' -e 's/\\u0026/\&/g' -e 's#\\/#/#g'
 }
 fetch_whatsapp() {
-  local page="$TMP/whatsapp.html" info url
-  : > "$page"
-  info="$(curl -sS -L --retry 3 --retry-delay 5 -A "$UA" \
-    -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' \
-    -H 'Accept-Language: en-US,en;q=0.9' \
-    -o "$page" -w '%{http_code} %{url_effective}' \
-    'https://www.whatsapp.com/download/android?lang=en' || true)"
-  echo "WhatsApp page: $info" >&2
-  url="$(extract_whatsapp_url < "$page" || true)"
-  if [ -z "$url" ]; then
-    echo "WhatsApp download link not found on the page. First bytes of the response:" >&2
-    head -c 300 "$page" >&2; echo >&2
-    return 1
+  local page="$TMP/whatsapp.html" apk="$TMP/whatsapp.apk" url="" code ua round
+  local UA_DESKTOP="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+  local UA_MOBILE="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+  # 1) official page, full browser-like headers; desktop then mobile UA, 3 rounds with a pause
+  #    (WhatsApp answers HTTP 400 intermittently, so a single attempt is not enough)
+  for round in 1 2 3; do
+    for ua in "$UA_DESKTOP" "$UA_MOBILE"; do
+      : > "$page"
+      code="$(curl -sS -L --compressed --retry 2 -A "$ua" \
+        -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8' \
+        -H 'Accept-Language: en-US,en;q=0.9' \
+        -H 'Upgrade-Insecure-Requests: 1' \
+        -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' \
+        -H 'Sec-Fetch-Site: none' -H 'Sec-Fetch-User: ?1' \
+        -o "$page" -w '%{http_code}' \
+        'https://www.whatsapp.com/download/android?lang=en' || true)"
+      echo "WhatsApp page, round $round (${ua:0:30}...): HTTP $code" >&2
+      url="$(extract_whatsapp_url < "$page" || true)"
+      if [ -n "$url" ]; then break 2; fi
+    done
+    if [ "$round" -lt 3 ]; then sleep 20; fi
+  done
+  if [ -n "$url" ]; then
+    if dl -o "$apk" "$url"; then return 0; fi
+    echo "WhatsApp: download from the extracted link failed" >&2
   fi
-  dl -o "$TMP/whatsapp.apk" "$url"
+
+  # 2) fallback: legacy stable URL, if it is still served
+  code="$(curl -sS -L --retry 2 -A "$UA_DESKTOP" -o "$apk" -w '%{http_code}' \
+    'https://www.whatsapp.com/android/current/WhatsApp.apk' || true)"
+  echo "WhatsApp legacy URL: HTTP $code, $(stat -c %s "$apk" 2>/dev/null || echo 0) bytes" >&2
+  if [ "$code" = 200 ] && [ "$(stat -c %s "$apk")" -gt 20000000 ]; then return 0; fi
+
+  echo "WhatsApp: all attempts failed (see the lines above)" >&2
+  return 1
 }
 
 # --- Steam: versioned APK link published on https://store.steampowered.com/mobile ---
@@ -108,7 +131,15 @@ APPS=(
 for entry in "${APPS[@]}"; do
   name="${entry%% *}"; fn="${entry#* }"
   echo "== $name =="
-  "$fn"
+  if "$fn"; then
+    cp "$TMP/$name.apk" "$CACHE/$name.apk"
+  elif [ -f "$CACHE/$name.apk" ]; then
+    echo "WARNING: $name download failed, reusing the copy from the last successful run" >&2
+    cp "$CACHE/$name.apk" "$TMP/$name.apk"
+  else
+    echo "$name: download failed and there is no previous copy to reuse" >&2
+    exit 1
+  fi
   cp "$TMP/$name.apk" "$OUT/$name.apk"
 done
 
